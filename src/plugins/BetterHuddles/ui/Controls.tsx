@@ -1,9 +1,11 @@
 // Mute, camera, screen share, captions, full screen, topic and leave, for the huddle you're in.
 
+import { buttonKeys, type ToolbarButton } from '../meta.ts';
 import { useCallState, useHuddleUi } from './context.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { HuddleTopic } from './HuddleTopic.tsx';
 import { InvitePeople } from './InvitePeople.tsx';
+import { useThreadUnread } from './ThreadPane.tsx';
 
 type Tone = 'default' | 'active' | 'warning' | 'danger';
 
@@ -14,6 +16,17 @@ interface ControlButtonProps {
   pressed?: boolean;
   tone?: Tone;
   disabled?: boolean;
+  /** A count, or `true` for a dot. */
+  badge?: number | boolean;
+}
+
+function Badge({ value }: { value: number | boolean }) {
+  if (!value) return null;
+  return (
+    <span className="sbh-control-badge" aria-hidden="true">
+      {typeof value === 'number' ? (value > 9 ? '9+' : value) : ''}
+    </span>
+  );
 }
 
 /** A round call-control button; `tone="danger"` is the red hang-up button. */
@@ -24,6 +37,7 @@ export function ControlButton({
   pressed,
   tone = 'default',
   disabled = false,
+  badge = false,
 }: ControlButtonProps) {
   return (
     <button
@@ -36,6 +50,7 @@ export function ControlButton({
       title={label}
     >
       <Icon name={icon} size={22} />
+      <Badge value={badge} />
     </button>
   );
 }
@@ -82,37 +97,50 @@ function LeaveButton() {
   return <ControlButton label="Leave huddle" icon="phone-off" tone="danger" onClick={() => void call.leave()} />;
 }
 
-function ThreadButton({ onControlError }: Pick<ControlsProps, 'onControlError'>) {
-  const { openThread } = useHuddleUi();
+function ThreadButton({
+  onControlError,
+  onShowThread,
+}: Pick<ControlsProps, 'onControlError'> & { onShowThread?: () => void }) {
+  const { toggleThread, useThread } = useHuddleUi();
   const state = useCallState();
+  const open = !!useThread()?.open;
+  const unread = useThreadUnread();
   const [opening, setOpening] = React.useState(false);
-  const open = async () => {
+  const toggle = async () => {
     setOpening(true);
     try {
-      await openThread();
+      if (!open) onShowThread?.();
+      await toggleThread();
     } catch (error) {
       onControlError("Couldn't open the huddle thread", error);
     } finally {
       setOpening(false);
     }
   };
+  const newReplies = unread === 1 ? '1 new reply' : `${unread} new replies`;
   return (
     <ControlButton
-      label="Open huddle thread"
+      label={open ? 'Hide huddle thread' : unread ? `Show huddle thread (${newReplies})` : 'Show huddle thread'}
       icon="message-square"
+      pressed={open}
+      tone={open ? 'active' : 'default'}
+      badge={unread}
       disabled={opening || state.status !== 'connected' || !state.roomId}
-      onClick={() => void open()}
+      onClick={() => void toggle()}
     />
   );
 }
 
-export function CompactControls({ onControlError }: Pick<ControlsProps, 'onControlError'>) {
+export function CompactControls({
+  onControlError,
+  onShowThread,
+}: Pick<ControlsProps, 'onControlError'> & { onShowThread: () => void }) {
   return (
     <div className="sbh-controls" role="toolbar" aria-label="Huddle controls">
       <MuteButton />
       <HandButton onControlError={onControlError} />
       <InvitePeople />
-      <ThreadButton onControlError={onControlError} />
+      <ThreadButton onControlError={onControlError} onShowThread={onShowThread} />
       <HuddleTopic />
       <LeaveButton />
     </div>
@@ -127,15 +155,33 @@ interface ControlsProps {
 }
 
 export function Controls({ onControlError, fullscreen, onToggleFullscreen, onToggleSettings }: ControlsProps) {
-  const { call } = useHuddleUi();
+  const { call, useToolbar } = useHuddleUi();
+  const { compactControls, pinned } = useToolbar();
+  const primary = compactControls ? pinned : buttonKeys;
+  const secondary = buttonKeys.filter((key) => !primary.includes(key));
+  const hasMore = secondary.length > 0;
+  const threadUnread = useThreadUnread();
+  const [more, setMore] = React.useState(false);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const groupId = React.useId();
+  React.useEffect(() => {
+    const button = trigger.current;
+    if (!hasMore) setMore(false);
+    if (!more || !button) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!button.parentElement?.contains(event.target as Node)) setMore(false);
+    };
+    button.ownerDocument.addEventListener('pointerdown', dismiss, true);
+    return () => button.ownerDocument.removeEventListener('pointerdown', dismiss, true);
+  }, [more, hasMore]);
   const state = useCallState();
   const connected = state.status === 'connected';
   const run = (prefix: string, control: () => Promise<void>) => () =>
     control().catch((error) => onControlError(prefix, error));
 
-  return (
-    <div className="sbh-controls" role="toolbar" aria-label="Huddle controls">
-      <MuteButton />
+  const buttons: Record<ToolbarButton, React.ReactNode> = {
+    pinMic: <MuteButton />,
+    pinCamera: (
       <ControlButton
         label={state.cameraOn ? 'Turn camera off' : 'Turn camera on'}
         icon={state.cameraOn ? 'video' : 'video-off'}
@@ -144,6 +190,8 @@ export function Controls({ onControlError, fullscreen, onToggleFullscreen, onTog
         disabled={!connected}
         onClick={run("Couldn't change the camera", call.toggleCamera)}
       />
+    ),
+    pinShare: (
       <ControlButton
         label={state.screenSharing ? 'Stop sharing your screen' : 'Share your screen'}
         icon={state.screenSharing ? 'screen-share-off' : 'screen-share'}
@@ -152,7 +200,8 @@ export function Controls({ onControlError, fullscreen, onToggleFullscreen, onTog
         disabled={!connected}
         onClick={run("Couldn't change screen sharing", call.toggleScreenShare)}
       />
-      <HandButton onControlError={onControlError} />
+    ),
+    pinCaptions: (
       <ControlButton
         label={state.captionsOn ? 'Turn off captions' : 'Turn on captions'}
         icon="captions"
@@ -161,16 +210,66 @@ export function Controls({ onControlError, fullscreen, onToggleFullscreen, onTog
         disabled={!connected}
         onClick={run("Couldn't turn on captions", call.toggleCaptions)}
       />
+    ),
+    pinHand: <HandButton onControlError={onControlError} />,
+    pinFullscreen: (
       <ControlButton
         label={fullscreen ? 'Exit full screen' : 'Full screen'}
         icon={fullscreen ? 'minimize' : 'maximize'}
         pressed={fullscreen}
         onClick={onToggleFullscreen}
       />
-      <ControlButton label="Huddle settings" icon="settings" onClick={onToggleSettings} />
-      <ThreadButton onControlError={onControlError} />
-      <HuddleTopic />
-      <InvitePeople />
+    ),
+    pinSettings: <ControlButton label="Huddle settings" icon="settings" onClick={onToggleSettings} />,
+    pinThread: <ThreadButton onControlError={onControlError} />,
+    pinTopic: <HuddleTopic />,
+    pinInvite: <InvitePeople />,
+  };
+  const renderButton = (key: ToolbarButton) => <React.Fragment key={key}>{buttons[key]}</React.Fragment>;
+
+  return (
+    <div
+      className="sbh-controls"
+      role="toolbar"
+      aria-label="Huddle controls"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && more && !event.defaultPrevented && !(event.target as Element).closest('dialog')) {
+          event.stopPropagation();
+          setMore(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      {primary.map(renderButton)}
+      {hasMore && (
+        <button
+          type="button"
+          className="sbh-control"
+          title="More options"
+          aria-label="More options"
+          ref={trigger}
+          aria-expanded={more}
+          aria-controls={groupId}
+          onClick={() => setMore(!more)}
+        >
+          <Icon name="ellipsis" size={22} />
+          <Badge value={!more && secondary.includes('pinThread') && threadUnread > 0} />
+        </button>
+      )}
+      <div
+        id={groupId}
+        className={more ? 'sbh-more' : 'sbh-more-closed'}
+        role="group"
+        aria-label="Additional controls"
+        onClick={(event) => {
+          if (hasMore && (event.target as Element).closest('button.sbh-control')) {
+            setMore(false);
+            trigger.current?.focus();
+          }
+        }}
+      >
+        {secondary.map(renderButton)}
+      </div>
       <LeaveButton />
     </div>
   );

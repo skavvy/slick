@@ -7,6 +7,7 @@ import { CompactControls, Controls } from './Controls.tsx';
 import { Icon } from './icons.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
 import { Stage } from './Stage.tsx';
+import { ThreadPane, useThreadLayout } from './ThreadPane.tsx';
 import { useFullscreen } from './useFullscreen.ts';
 
 import {
@@ -93,6 +94,17 @@ function useWindowRect(view: Window, targetRef: React.RefObject<HTMLElement | nu
   const onResizeStart = (edge: ResizeEdge) =>
     dragWith((start, deltaX, deltaY, size) => resizeWindowFromEdge(start, edge, deltaX, deltaY, size));
   return { rect, onMoveStart: dragWith(moveWindowRect), onResizeStart };
+}
+
+function useViewWidth(view: Window): number {
+  const [width, setWidth] = React.useState(() => view.innerWidth);
+  React.useEffect(() => {
+    const update = () => setWidth(view.innerWidth);
+    update();
+    view.addEventListener('resize', update);
+    return () => view.removeEventListener('resize', update);
+  }, [view]);
+  return width;
 }
 
 function useNow(intervalMs: number, active: boolean): number {
@@ -217,8 +229,47 @@ function InlineLayoutSelect() {
   );
 }
 
+function useIdleControls(ref: React.RefObject<HTMLElement | null>, enabled: boolean) {
+  React.useEffect(() => {
+    const element = ref.current;
+    const view = element?.ownerDocument.defaultView;
+    if (!enabled || !element || !view) return;
+    const keys = element.ownerDocument;
+    let timer: number;
+    const wake = () => {
+      element.removeAttribute('data-idle');
+      view.clearTimeout(timer);
+      timer = view.setTimeout(() => element.setAttribute('data-idle', ''), 3000);
+    };
+    wake();
+    element.addEventListener('pointermove', wake);
+    element.addEventListener('pointerdown', wake);
+    keys.addEventListener('keydown', wake, true);
+    element.addEventListener('focusin', wake);
+    return () => {
+      view.clearTimeout(timer);
+      element.removeAttribute('data-idle');
+      element.removeEventListener('pointermove', wake);
+      element.removeEventListener('pointerdown', wake);
+      keys.removeEventListener('keydown', wake, true);
+      element.removeEventListener('focusin', wake);
+    };
+  }, [enabled, ref]);
+}
+
 export function CallWindow() {
-  const { call, conversationLabel, document: uiDocument, detached, useInlineLayout, setInlineLayout } = useHuddleUi();
+  const {
+    call,
+    conversationLabel,
+    document: uiDocument,
+    detached,
+    useInlineLayout,
+    setInlineLayout,
+    useToolbar,
+    useThread,
+    closeThread,
+  } = useHuddleUi();
+  const threadOpen = !!useThread()?.open;
   const inlineLayout = useInlineLayout();
   const layout = detached ? 'page' : inlineLayout;
   const expandedLayout = React.useRef<'page' | 'window'>('window');
@@ -233,11 +284,24 @@ export function CallWindow() {
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   // Once opened, the panel stays mounted (just hidden) so unapplied shader edits survive closing it.
   const [settingsMounted, setSettingsMounted] = React.useState(false);
+  const { autoHideControls } = useToolbar();
+  useIdleControls(
+    windowRef,
+    autoHideControls && !settingsOpen && layout !== 'minimized' && state.status === 'connected',
+  );
   const { notice, report } = useNotice(call.log);
   const { fullscreen, toggle: toggleFullscreen } = useFullscreen(windowRef);
   React.useEffect(() => {
     if (layout === 'minimized') call.setVideoDisplayHeight(0);
   }, [call, layout, state.status]);
+  const minimized = layout === 'minimized' && state.status !== 'failed';
+  React.useEffect(() => {
+    if (minimized && threadOpen) closeThread();
+  }, [minimized, threadOpen, closeThread]);
+  const floating = layout !== 'page' && !fullscreen;
+  const viewWidth = useViewWidth(uiDocument.defaultView!);
+  const threadLayout = useThreadLayout(windowRef, floating ? rect.width : viewWidth);
+  const showThread = threadOpen && state.status === 'connected';
   const toggleSettings = () => {
     setSettingsMounted(true);
     setSettingsOpen(!settingsOpen);
@@ -262,15 +326,19 @@ export function CallWindow() {
           </button>
           <PresentationButton />
         </WindowHeader>
-        <CompactControls onControlError={report} />
+        <CompactControls onControlError={report} onShowThread={() => setInlineLayout(expandedLayout.current)} />
       </section>
     );
-  const floating = layout !== 'page' && !fullscreen;
   return (
     <section
       ref={windowRef}
-      className={floating ? 'sbh-window' : 'sbh-window sbh-window--filled'}
-      style={floating ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : {}}
+      className={`sbh-window${floating ? '' : ' sbh-window--filled'}${showThread && !threadLayout.overlay ? ' sbh-window--thread' : ''}`}
+      style={
+        {
+          ...(floating ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : {}),
+          '--sbh-thread-width': `${threadLayout.width}px`,
+        } as React.CSSProperties
+      }
       aria-label={`Huddle in ${conversationLabel(state.channelId)}`}
     >
       <WindowHeader onPointerDown={floating ? onMoveStart : undefined}>
@@ -287,13 +355,13 @@ export function CallWindow() {
         ) : (
           <Stage onControlError={report} onToggleSettings={toggleSettings} />
         )}
+        {state.status === 'connected' && state.captionsOn && <Captions />}
         {settingsMounted && state.status !== 'failed' && (
           <SettingsPanel hidden={!settingsOpen} onClose={() => setSettingsOpen(false)} onControlError={report} />
         )}
       </div>
       {state.status !== 'failed' && (
         <footer className="sbh-footer">
-          {state.captionsOn && <Captions />}
           {notice && (
             <p className="sbh-notice" role="status">
               {notice}
@@ -307,6 +375,7 @@ export function CallWindow() {
           />
         </footer>
       )}
+      {showThread && <ThreadPane layout={threadLayout} />}
       {floating && <ResizeHandles onResizeStart={onResizeStart} />}
     </section>
   );

@@ -6,8 +6,29 @@ In a PR that changes something users will notice, add a line under **Unreleased*
 
 ## Unreleased
 
+<<<<<<< HEAD
 ### Fixed
 
+=======
+### New
+
+- BetterHuddles shows the huddle thread beside the call in a resizable pane, with a badge for new replies while it's closed.
+- AccountSwitcher can send, react, edit and run slash commands as another saved account without switching. Turn on Send as other accounts in its settings.
+- AccountSwitcher has a Manage accounts window, where each account can get its own keyboard shortcut.
+- AccountSwitcher keeps you signed in while you add another account in your browser.
+
+## Build 170
+
+### Highlights
+
+- BetterHuddles lets you choose toolbar buttons and hide controls when idle.
+- BetterHuddles lets you shrink individual screen shares to participant tiles.
+
+### Fixed
+
+- BetterHuddles fits participant photos beside shared screens when space allows.
+- BetterHuddles floats captions over the call without shrinking the video.
+>>>>>>> 2eaecea4b2f87569d3f129a9b7978b92ceec6b0c
 - ChatTabs keeps context menus positioned correctly in compact mode and the tab bar background consistent after settings changes.
 
 ## Build 169
