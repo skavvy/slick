@@ -244,7 +244,7 @@ export default class ChatTabs extends SlickPlugin<typeof meta.settings> {
         .slick-chat-tabs__list { overflow-x: scroll !important; }
         .slick-chat-tabs__tab { width: 25% !important; min-width: 25% !important; }
         .slick-chat-tabs { background: var(--dt_color-base-sec, #f8f8f8) !important; }
-        .slick-chat-tabs__tab { max-width: 25% !important; }
+        .slick-chat-tabs__tab { width:  200px !important; min-width:  200px !important; max-width: 500px !important;}
         .slick-chat-tabs__list { width: 100% !important; }
         .slick-chat-tabs__select { min-width: 0 !important;flex-basis: 100% !important; }
       `);
@@ -389,7 +389,7 @@ export default class ChatTabs extends SlickPlugin<typeof meta.settings> {
         .slick-chat-tabs__list { overflow-x: scroll !important; }
         .slick-chat-tabs__tab { width: 25% !important; min-width: 25% !important; }
         .slick-chat-tabs { background: var(--dt_color-base-sec, #f8f8f8) !important; }
-        .slick-chat-tabs__tab { max-width: 25% !important; }
+        .slick-chat-tabs__tab { width:  200px !important; min-width:  200px !important; max-width: 500px !important;}
         .slick-chat-tabs__list { width: 100% !important; }
         .slick-chat-tabs__select { min-width: 0 !important;flex-basis: 100% !important; }
       `);
