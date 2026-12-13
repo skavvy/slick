@@ -142,7 +142,50 @@ export default class ChatTabs extends SlickPlugin<typeof meta.settings> {
         <Original {...props} />
       );
     });
-        if (!this.config.compactMode) {
+    this.updateStyle();
+    this.api.patchComponent<{ windowId?: string }>('ClientPrimaryView', (Original) => (props) => {
+      const active = this.active.use();
+      if (!active || (props.windowId && props.windowId !== 'main')) return <Original {...props} />;
+      return (
+        <this.TabsLayout>
+          <Original {...props} />
+        </this.TabsLayout>
+      );
+    });
+    this.api.patchComponent<{ children?: React.ReactNode }>('RenderedViewContents', (Original) => (props) => {
+      const bar = React.useContext(this.BarSlot);
+      if (bar === undefined) return <Original {...props} />;
+      return (
+        <Original {...props}>
+          {bar}
+          <this.BarSlot.Provider value={undefined}>{props.children}</this.BarSlot.Provider>
+        </Original>
+      );
+    });
+    window.addEventListener('mousedown', this.sidebarClick, { capture: true, signal: this.api.signal });
+    window.addEventListener('click', this.sidebarClick, { capture: true, signal: this.api.signal });
+    window.addEventListener('auxclick', this.sidebarClick, { capture: true, signal: this.api.signal });
+    // Slack's memoized layout needs an update to render a newly registered patch.
+    queueMicrotask(() => {
+      if (!this.api.signal.aborted) window.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  stop() {
+    this.pickerTrigger.set(null);
+    this.pickerOpen.set(false);
+    this.draggedTab.set(null);
+    this.active.set(false);
+    this.headerViews.clear();
+  }
+
+  onSettingsChange() {
+    this.settingsVersion.set(this.settingsVersion.get() + 1);
+    this.updateStyle();
+  }
+
+  private updateStyle() {
+    if (!this.config.compactMode) {
       // CSS for normal mode tabs.
       this.api.setStyle(`
         .slick-chat-tabs-layout { display:contents; }
@@ -199,6 +242,7 @@ export default class ChatTabs extends SlickPlugin<typeof meta.settings> {
         .slick-chat-tabs-layout .p-view_contents--primary:has(> .slick-chat-tabs) { padding-top:var(--slick-chat-tabs-height, 0px) !important; }
         .slick-chat-tabs { position:absolute !important; top:0 !important; left:0 !important; right:0 !important; z-index:1 !important; background:var(--dt_color-base-pry, #fff) !important; color:var(--dt_color-content-pry, #1d1c1d) !important; border-bottom:1px solid var(--dt_color-otl-ter, #8885) !important; }
         .slick-chat-tabs[hidden] { display:none !important; }
+<<<<<<< HEAD
         .slick-chat-tabs__menu { position:fixed !important; inset:unset !important; margin:0 !important; min-width:200px !important; padding:4px !important; border:1px solid var(--dt_color-otl-ter, #8885) !important; border-radius:6px !important; background:var(--dt_color-base-pry, #fff) !important; color:var(--dt_color-content-pry, #1d1c1d) !important; box-shadow:0 4px 16px #0003 !important; }
         .slick-chat-tabs__menu button { display:block !important; width:100% !important; padding:6px 12px !important; border:0 !important; border-radius:3px !important; text-align:left !important; background:transparent !important; color:inherit !important; }
         .slick-chat-tabs__menu button:disabled { opacity:.4 !important; }
@@ -345,6 +389,9 @@ export default class ChatTabs extends SlickPlugin<typeof meta.settings> {
         .slick-chat-tabs { position:absolute !important; top:0 !important; left:0 !important; right:0 !important; z-index:1 !important; background:var(--dt_color-base-pry, #fff) !important; color:var(--dt_color-content-pry, #1d1c1d) !important; border-bottom:1px solid var(--dt_color-otl-ter, #8885) !important; }
         .slick-chat-tabs[hidden] { display:none !important; }
         .slick-chat-tabs__menu { position:fixed !important; inset:unset !important; margin:0 !important; min-width:200px !important; padding:4px !important; border:1px solid var(--dt_color-otl-ter, #8885) !important; border-radius:6px !important; background:var(--dt_color-base-pry, #fff) !important; color:var(--dt_color-content-pry, #1d1c1d) !important; box-shadow:0 4px 16px #0003 !important; }
+=======
+        .slick-chat-tabs__menu { position:fixed !important; inset:unset; margin:0 !important; min-width:200px !important; padding:4px !important; border:1px solid var(--dt_color-otl-ter, #8885) !important; border-radius:6px !important; background:var(--dt_color-base-pry, #fff) !important; color:var(--dt_color-content-pry, #1d1c1d) !important; box-shadow:0 4px 16px #0003 !important; }
+>>>>>>> refs/remotes/origin/main
         .slick-chat-tabs__menu button { display:block !important; width:100% !important; padding:6px 12px !important; border:0 !important; border-radius:3px !important; text-align:left !important; background:transparent !important; color:inherit !important; }
         .slick-chat-tabs__menu button:disabled { opacity:.4 !important; }
         .slick-chat-tabs__menu button:enabled:is(:hover,:focus-visible) { background:var(--dt_color-base-hgl-1, #8882) !important; outline:none !important; }
